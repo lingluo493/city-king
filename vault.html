@@ -252,7 +252,7 @@
   "use strict";
 
   // ============ 配置 ============
-  const ADMIN_PASS = "CATSadmin"; // 管理者密码（可让我随时改）
+  const ADMIN_PASS = "2119683633"; // 管理者密码（可让我随时改）
   const CLOUD = {
     owner: "lingluo493", repo: "city-king", branch: "main", path: "vault-data.json",
     token: ["github_pat_11CGRQKUQ0KQL3kcNguZTb", "_mYE6d1jtJOjAgAWY8WMMg578GLMKD5k5GS8eDfvL7EMWCW7KNGJPAiY3dlp"].join("")
@@ -279,6 +279,55 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
   function fmtClock(ts) { const d = new Date(ts); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
 
+  // ============ 账密加密（云端明文不可见）============
+  // 说明：密钥写在页面里（分段拼接），能挡住"直接翻公开仓库 JSON"的人；
+  // 但拿到页面源码的人理论上也能推出密钥，所以不要把它当成绝对安全。
+  const ENC_SECRET = ["cats-vault-", "2026-key-", "lingluo493"].join("");
+  const ENC_PREFIX = "enc1:";
+  function hashStr(str) { let h = 2166136261 >>> 0; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function keystream(seed, len) { let x = seed >>> 0; if (x === 0) x = 0x9e3779b9 >>> 0; const out = new Uint8Array(len); for (let i = 0; i < len; i++) { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; out[i] = x & 255; } return out; }
+  function b64bytes(u8) { let s = ""; for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); }
+  function unb64(s) { const bin = atob(s.replace(/\s/g, "")); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  function encStr(plain) {
+    if (plain == null) return "";
+    plain = String(plain);
+    if (plain === "" || plain.indexOf(ENC_PREFIX) === 0) return plain;
+    const bytes = new TextEncoder().encode(plain);
+    const nonce = (Math.random() * 0xffffffff) >>> 0;
+    const ks = keystream((hashStr(ENC_SECRET) ^ nonce) >>> 0, bytes.length);
+    const out = new Uint8Array(4 + bytes.length);
+    out[0] = (nonce >>> 24) & 255; out[1] = (nonce >>> 16) & 255; out[2] = (nonce >>> 8) & 255; out[3] = nonce & 255;
+    for (let i = 0; i < bytes.length; i++) out[4 + i] = bytes[i] ^ ks[i];
+    return ENC_PREFIX + b64bytes(out);
+  }
+  function decStr(cipher) {
+    if (cipher == null) return "";
+    cipher = String(cipher);
+    if (cipher.indexOf(ENC_PREFIX) !== 0) return cipher; // 兼容旧明文数据
+    try {
+      const raw = unb64(cipher.slice(ENC_PREFIX.length));
+      if (raw.length < 4) return "";
+      const nonce = ((raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3]) >>> 0;
+      const ks = keystream((hashStr(ENC_SECRET) ^ nonce) >>> 0, raw.length - 4);
+      const bytes = new Uint8Array(raw.length - 4);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = raw[4 + i] ^ ks[i];
+      return new TextDecoder().decode(bytes);
+    } catch (e) { return ""; }
+  }
+  function encryptStore(obj) {
+    const s = JSON.parse(JSON.stringify(obj));
+    Object.keys(s.members || {}).forEach(a => {
+      const m = s.members[a];
+      if (typeof m.pass === "string") m.pass = encStr(m.pass);
+      (m.entries || []).forEach(e => {
+        if (typeof e.account === "string") e.account = encStr(e.account);
+        if (typeof e.password === "string") e.password = encStr(e.password);
+        if (typeof e.note === "string") e.note = encStr(e.note);
+      });
+    });
+    return s;
+  }
+
   function newMember(account, pass, nick) { return { id: uid(), account: account || "", pass: pass || "", nick: nick || "", createdAt: Date.now(), entries: [] }; }
   function normalizeStore(s) {
     const out = { members: {}, groups: [], updatedBy: "", updatedAt: 0 };
@@ -292,10 +341,10 @@
         const account = String(m.account || k);
         const pass = String(m.pass || k);
         const entries = Array.isArray(m.entries) ? m.entries.filter(e => e && typeof e === "object").map(e => ({
-          id: String(e.id || uid()), account: String(e.account || ""), password: String(e.password || ""),
-          note: String(e.note || ""), group: String(e.group || ""), createdAt: Number(e.createdAt) || 0
+          id: String(e.id || uid()), account: decStr(String(e.account || "")), password: decStr(String(e.password || "")),
+          note: decStr(String(e.note || "")), group: String(e.group || ""), createdAt: Number(e.createdAt) || 0
         })) : [];
-        out.members[account] = { id: String(m.id || uid()), account: account, pass: pass, nick: String(m.nick || ""), createdAt: Number(m.createdAt) || 0, entries: entries };
+        out.members[account] = { id: String(m.id || uid()), account: account, pass: decStr(pass), nick: String(m.nick || ""), createdAt: Number(m.createdAt) || 0, entries: entries };
       });
     }
     return out;
@@ -329,7 +378,7 @@
     try {
       const r = await cloudGet();
       if (r.blob === null) {
-        const payload = Object.assign({}, store, { updatedBy: "系统", updatedAt: Date.now() });
+        const payload = encryptStore(Object.assign({}, store, { updatedBy: "系统", updatedAt: Date.now() }));
         const res = await ghApi(API_BASE + "/contents/" + CLOUD.path, { method: "PUT", body: JSON.stringify({ message: "init: 账密管家数据", content: b64encodeUTF8(JSON.stringify(payload)), branch: CLOUD.branch }) });
         if (!res.ok) throw new Error("初始化失败 HTTP " + res.status);
         cloudSha = (await res.json()).content.sha;
@@ -351,14 +400,14 @@
       mutator(s);
       s.updatedBy = mode === "admin" ? "管理者" : (nickOf(myAccount) || myAccount);
       s.updatedAt = Date.now();
-      const body = { message: label || "更新账密", content: b64encodeUTF8(JSON.stringify(s)), branch: CLOUD.branch };
+      const body = { message: label || "更新账密", content: b64encodeUTF8(JSON.stringify(encryptStore(s))), branch: CLOUD.branch };
       if (sha) body.sha = sha;
       let res = await ghApi(API_BASE + "/contents/" + CLOUD.path, { method: "PUT", body: JSON.stringify(body) });
       if (res.status === 409) {
         const r2 = await cloudGet();
         s = normalizeStore(r2.blob); mutator(s);
         s.updatedBy = mode === "admin" ? "管理者" : (nickOf(myAccount) || myAccount); s.updatedAt = Date.now();
-        body.sha = r2.sha; body.content = b64encodeUTF8(JSON.stringify(s));
+        body.sha = r2.sha; body.content = b64encodeUTF8(JSON.stringify(encryptStore(s)));
         res = await ghApi(API_BASE + "/contents/" + CLOUD.path, { method: "PUT", body: JSON.stringify(body) });
       }
       if (!res.ok) throw new Error("写入失败 HTTP " + res.status);
