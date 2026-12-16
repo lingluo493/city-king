@@ -102,7 +102,7 @@
   <header>
     <div>
       <h1>🔐 <span>CATS</span> 账密管家</h1>
-      <div class="sub">填入者各管各的账号密码 · 管理者统一分组与导出</div>
+      <div class="sub">每人只看到自己填写的账号密码 · 数据实时同步</div>
     </div>
     <div class="head-right">
       <span class="badge-id" id="identityBadge">—</span>
@@ -204,7 +204,6 @@
 
   <div class="legend" style="margin-top:18px;color:var(--muted);font-size:12px;line-height:1.8">
     · <b>填入者</b>：先「注册账号」（账号名 + 密码），再用账号密码登录；只看到自己填的账号密码，不同账号之间完全隔离。忘记登录密码可找管理者查看。<br>
-    · <b>管理者</b>：用管理密码进入，可查看/删除成员（含查看成员登录密码）、建分组、改成员账号的分组、删除账号，并按分组 / 成员 / 逐条勾选导出账密表。<br>
     · 数据实时同步到云端（约 8 秒），任何人改动其他人都会自动看到。手机上如显示旧界面，下拉刷新一次。
   </div>
 </div>
@@ -219,7 +218,6 @@
     <div class="auth-tabs">
       <button data-tab="login" class="on">填入者登录</button>
       <button data-tab="register">注册账号</button>
-      <button data-tab="admin">管理者</button>
     </div>
 
     <div id="paneLogin">
@@ -237,13 +235,8 @@
       <div class="auth-row"><button id="regGo">注册并进入</button></div>
     </div>
 
-    <div id="paneAdmin" style="display:none">
-      <input class="auth-inp" type="password" id="adminPass" placeholder="管理密码" autocomplete="off">
-      <div class="auth-row"><button id="adminGo">进入管理后台</button></div>
-    </div>
-
     <div id="authErr"></div>
-    <div class="auth-foot">⚠️ 账号名 + 密码由你自己设置，忘记密码可找管理者查看。<br>旧版本用户：请用原来的密码同时作为「账号名」和「密码」登录。</div>
+    <div class="auth-foot">⚠️ 账号名 + 密码由你自己设置，请牢记。<br>旧版本用户：请用原来的密码同时作为「账号名」和「密码」登录。</div>
   </div>
 </div>
 
@@ -450,7 +443,6 @@
     document.querySelectorAll(".auth-tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
     $("paneLogin").style.display = tab === "login" ? "" : "none";
     $("paneRegister").style.display = tab === "register" ? "" : "none";
-    $("paneAdmin").style.display = tab === "admin" ? "" : "none";
     $("authErr").textContent = "";
   }
   document.querySelectorAll(".auth-tabs button").forEach(b => b.addEventListener("click", () => showAuthTab(b.dataset.tab)));
@@ -511,23 +503,12 @@
     $("authErr").textContent = "";
     startApp();
   }
-  function tryAdmin() {
-    const pass = $("adminPass").value;
-    if (pass !== ADMIN_PASS) { $("authErr").textContent = "管理密码错误"; return; }
-    pendingAuth = { mode: "admin" };
-    localStorage.setItem(AUTH_KEY, JSON.stringify({ mode: "admin" }));
-    $("authErr").textContent = "";
-    startApp();
-  }
-
   $("loginGo").addEventListener("click", tryLogin);
   $("regGo").addEventListener("click", doRegister);
-  $("adminGo").addEventListener("click", tryAdmin);
   [["loginAccount","loginPass","loginGo"],["regAccount","regPass","regGo"],["regPass2","regGo"]].forEach(pair => {
     $(pair[0]).addEventListener("keydown", ev => { if (ev.key === "Enter") $(pair[2]).click(); });
     $(pair[1]).addEventListener("keydown", ev => { if (ev.key === "Enter") $(pair[2]).click(); });
   });
-  $("adminPass").addEventListener("keydown", ev => { if (ev.key === "Enter") tryAdmin(); });
   $("btnSwitch").addEventListener("click", () => { localStorage.removeItem(AUTH_KEY); location.reload(); });
   $("btnRefresh").addEventListener("click", async () => {
     if (!modeReady) return;
@@ -753,9 +734,7 @@
   // ============ 启动 ============
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) {}
-  if (saved && saved.mode === "admin") {
-    pendingAuth = { mode: "admin" }; startApp();
-  } else if (saved && saved.mode === "filler" && typeof saved.account === "string" && saved.account && typeof saved.pass === "string") {
+  if (saved && saved.mode === "filler" && typeof saved.account === "string" && saved.account && typeof saved.pass === "string") {
     pendingAuth = { mode: "filler", account: saved.account, pass: saved.pass }; startApp();
   } else {
     $("authGate").style.display = "flex"; showAuthTab("login"); $("loginAccount").focus();
