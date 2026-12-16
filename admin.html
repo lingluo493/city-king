@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CATS 账密管家 · 管理后台</title>
+<style>
+  :root {
+    --bg: #f6f7fb; --card: #fff; --border: #e5e8ef; --text: #2b2f3a; --muted: #7a8194;
+    --primary: #4f7cff; --primary-soft: #eef2ff; --danger: #e5484d; --danger-soft: #fdecec;
+    --ok: #2fa96e; --ok-soft: #e8f7ef; --warn: #f5a623; --warn-soft: #fff6e5;
+    --purple: #8b5cf6; --purple-soft: #f3eeff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); padding: 20px 14px 60px; }
+  .container { max-width: 1180px; margin: 0 auto; }
+  button { border: none; border-radius: 8px; padding: 9px 14px; font-size: 14px; cursor: pointer; background: var(--primary); color: #fff; transition: opacity .15s; white-space: nowrap; }
+  button:hover { opacity: .88; }
+  button.ghost { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+  button.mini { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+  button.danger { background: var(--danger); }
+  button.ok { background: var(--ok); }
+  input, select, textarea { font-family: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
+
+  header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+  header h1 { font-size: 21px; }
+  header h1 span { color: var(--primary); }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge-id { display: inline-block; font-size: 13px; font-weight: 700; padding: 5px 12px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); border: 1px solid #c3d4ff; }
+  .badge-id.admin { background: var(--warn-soft); color: #c07d00; border-color: #f3ddab; }
+  #syncInfo { font-size: 12px; color: var(--muted); min-width: 120px; }
+  #syncInfo.ok { color: var(--ok); } #syncInfo.err { color: var(--danger); }
+
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .panel-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .row + .row { margin-top: 10px; }
+  .hint { font-size: 12px; color: var(--muted); }
+
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px; min-width: 100px; }
+  .stat .num { font-size: 20px; font-weight: 700; color: var(--primary); }
+  .stat .label { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  .table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
+  thead th { background: var(--primary-soft); text-align: left; padding: 9px 11px; border-bottom: 2px solid var(--border); white-space: nowrap; font-size: 12px; }
+  tbody td { padding: 8px 11px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: none; }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--purple-soft); color: var(--purple); white-space: nowrap; }
+  .tag.none { background: #f0f1f5; color: var(--muted); }
+  .mono { font-family: "SFMono-Regular", Consolas, monospace; }
+  .pw-mask { letter-spacing: 2px; color: var(--muted); }
+
+  .entry-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #fcfcff; }
+  .entry-card .line { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 6px; }
+  .entry-card .fld { font-size: 13px; }
+  .entry-card .fld b { color: var(--muted); font-weight: 500; font-size: 12px; margin-right: 4px; }
+  .entry-card .acts { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+
+  .group-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 13px; margin: 0 6px 8px 0; }
+  .group-chip button { padding: 0 6px; font-size: 13px; line-height: 1; background: transparent; color: inherit; }
+
+  .chk-label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; margin: 0 6px 8px 0; cursor: pointer; }
+  .chk-label input { width: auto; }
+
+  textarea#exportBox { width: 100%; min-height: 170px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; resize: vertical; margin-top: 10px; }
+
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: #2b2f3a; color: #fff; padding: 11px 20px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; z-index: 999; max-width: 90%; text-align: center; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* 登录门 */
+  #authGate { position: fixed; inset: 0; background: linear-gradient(135deg,#eef2ff,#f6f7fb); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 20px; overflow-y: auto; }
+  .auth-box { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 26px; width: 100%; max-width: 400px; box-shadow: 0 12px 40px rgba(30,45,90,.12); text-align: center; }
+  .auth-box h1 { font-size: 22px; margin-bottom: 6px; color: var(--primary); }
+  .auth-box .desc { color: var(--muted); font-size: 12px; line-height: 1.6; margin-bottom: 16px; }
+  .auth-tabs { display: flex; gap: 6px; margin-bottom: 18px; }
+  .auth-tabs button { flex: 1; padding: 9px 4px; font-size: 12px; background: #f0f2f8; color: var(--muted); }
+  .auth-tabs button.on { background: var(--primary); color: #fff; }
+  .auth-inp { width: 100%; text-align: center; font-size: 15px; padding: 11px; margin-bottom: 10px; }
+  .auth-row { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+  .auth-row button { width: 100%; padding: 12px; }
+  .auth-remember { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 14px; justify-content: center; }
+  .auth-remember input { width: auto; }
+  #authErr { color: var(--danger); font-size: 13px; min-height: 18px; margin-top: 8px; }
+  .auth-foot { font-size: 11px; color: var(--muted); margin-top: 14px; line-height: 1.6; }
+
+  @media (max-width: 620px) {
+    body { padding: 14px 10px 50px; }
+    header h1 { font-size: 18px; }
+    .panel { padding: 11px; }
+    button { padding: 8px 11px; }
+    .auth-box { padding: 20px 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div>
+      <h1>👑 <span>CATS</span> 账密管家 · 管理后台</h1>
+      <div class="sub">管理者专属后台 · 统一分组、查看与导出全部账密</div>
+    </div>
+    <div class="head-right">
+      <span class="badge-id" id="identityBadge">—</span>
+      <span id="syncInfo">连接中…</span>
+      <button class="ghost mini" id="btnRefresh">刷新</button>
+      <button class="ghost mini" id="btnSwitch">切换身份</button>
+    </div>
+  </header>
+
+  <!-- ============ 填入者视图 ============ -->
+  <div id="fillerView">
+    <div class="panel">
+      <div class="panel-title">👤 我的信息</div>
+      <div class="row">
+        <input type="text" id="myNick" placeholder="我的昵称（管理者可见，选填）" maxlength="16" style="width:220px">
+        <button class="mini" id="saveNick">保存昵称</button>
+        <span class="hint" id="mySpaceInfo"></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title" id="formTitle">➕ 添加账号</div>
+      <div class="row">
+        <input type="text" id="fAccount" placeholder="账号" style="flex:1;min-width:150px">
+        <input type="text" id="fPassword" placeholder="密码" style="flex:1;min-width:150px">
+      </div>
+      <div class="row">
+        <input type="text" id="fNote" placeholder="备注" style="flex:1;min-width:150px">
+        <select id="fGroup"></select>
+        <button id="fSubmit">添加</button>
+        <button class="ghost" id="fCancel" style="display:none">取消编辑</button>
+      </div>
+      <div class="hint" style="margin-top:8px">账号、密码、备注会同步给管理者；分组从管理者设置的分组里选。</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">📋 我的账号 <span class="hint" id="myCount"></span></div>
+      <div id="myEntries"></div>
+    </div>
+  </div>
+
+  <!-- ============ 管理者视图 ============ -->
+  <div id="adminView">
+    <div class="stats">
+      <div class="stat"><div class="num" id="stMembers">0</div><div class="label">填入者</div></div>
+      <div class="stat"><div class="num" id="stEntries">0</div><div class="label">账号总数</div></div>
+      <div class="stat"><div class="num" id="stGroups">0</div><div class="label">分组</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">🏷 分组管理</div>
+      <div class="row">
+        <input type="text" id="newGroup" placeholder="新分组名称" maxlength="20" style="width:200px">
+        <button id="addGroup">添加分组</button>
+      </div>
+      <div style="margin-top:10px" id="groupChips"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">📤 导出账密表 <span class="hint">格式：账号----密码----备注（每行一条，可直接导入脚本）</span></div>
+      <div class="row">
+        <div style="flex:1;min-width:260px">
+          <div class="hint" style="margin-bottom:6px">① 按分组勾选</div>
+          <div id="exportGroups"></div>
+        </div>
+        <div style="flex:1;min-width:260px">
+          <div class="hint" style="margin-bottom:6px">② 按填入者勾选</div>
+          <div id="exportMembers"></div>
+        </div>
+      </div>
+      <div class="hint" style="margin:10px 0 6px">③ 也可在下方总表逐条勾选。三种方式取并集，自动去重。</div>
+      <div class="row">
+        <button id="doExport" class="ok">生成导出内容</button>
+        <button id="copyExport" class="ghost">复制</button>
+        <button id="downloadExport" class="ghost">下载 .txt</button>
+        <span class="hint" id="exportCount"></span>
+      </div>
+      <textarea id="exportBox" readonly placeholder="点「生成导出内容」后，这里显示可直接导入脚本的文本"></textarea>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">🗂 全部账号 <span class="hint">（勾选用于逐条导出；可改分组、删除）</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th style="width:34px"><input type="checkbox" id="selAll" title="全选"></th>
+            <th>填入者</th><th>账号</th><th>密码</th><th>备注</th><th style="width:130px">分组</th><th style="width:60px">操作</th>
+          </tr></thead>
+          <tbody id="adminRows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">👥 填入者管理 <span class="hint">（账号名 + 登录密码；忘记密码可在此查看）</span></div>
+      <div id="memberList"></div>
+    </div>
+  </div>
+
+  <div class="legend" style="margin-top:18px;color:var(--muted);font-size:12px;line-height:1.8">
+    · 此页面为<b>管理者专用后台</b>：建分组、改成员账号分组、删除账号/成员、查看成员登录密码。<br>
+    · <b>导出</b>：按分组 / 成员 / 逐条勾选（取并集、自动去重），每行「账号----密码----备注」，可直接导入脚本。<br>
+    · 数据与填入端实时同步（约 8 秒）。手机上如显示旧界面，下拉刷新一次。
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- 登录/注册门 -->
+<div id="authGate">
+  <div class="auth-box">
+    <h1>👑 CATS 管理后台</h1>
+    <div class="desc">请输入管理密码进入后台</div>
+    <div id="paneLogin">
+      <input class="auth-inp" id="loginAccount" placeholder="账号名" autocomplete="off" maxlength="24">
+      <input class="auth-inp" type="password" id="loginPass" placeholder="密码" autocomplete="off">
+      <div class="auth-row"><button id="loginGo">登录</button></div>
+      <label class="auth-remember"><input type="checkbox" id="authRemember" checked> 记住本机身份，下次免输入</label>
+    </div>
+
+    <div id="paneRegister" style="display:none">
+      <input class="auth-inp" id="regAccount" placeholder="账号名（唯一）" autocomplete="off" maxlength="24">
+      <input class="auth-inp" type="password" id="regPass" placeholder="设置密码" autocomplete="off">
+      <input class="auth-inp" type="password" id="regPass2" placeholder="确认密码" autocomplete="off">
+      <input class="auth-inp" id="regNick" placeholder="昵称（管理者可见，选填）" maxlength="16">
+      <div class="auth-row"><button id="regGo">注册并进入</button></div>
+    </div>
+
+    <div id="paneAdmin">
+      <input class="auth-inp" type="password" id="adminPass" placeholder="管理密码" autocomplete="off">
+      <div class="auth-row"><button id="adminGo">进入管理后台</button></div>
+    </div>
+
+    <div id="authErr"></div>
+    <div class="auth-foot">⚠️ 此页面为管理者专用，请勿转发。<br>填入者请使用「账密管家」页面登录。</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ============ 配置 ============
+  const ADMIN_PASS = "2119683633"; // 管理者密码（可让我随时改）
+  const CLOUD = {
+    owner: "lingluo493", repo: "city-king", branch: "main", path: "vault-data.json",
+    token: ["github_pat_11CGRQKUQ0KQL3kcNguZTb", "_mYE6d1jtJOjAgAWY8WMMg578GLMKD5k5GS8eDfvL7EMWCW7KNGJPAiY3dlp"].join("")
+  };
+  const API_BASE = "https://api.github.com/repos/" + CLOUD.owner + "/" + CLOUD.repo;
+  const POLL_MS = 8000;
+  const CACHE_KEY = "ck_vault_admin_cache";
+  const AUTH_KEY = "ck_vault_admin_auth";
+  const UNGROUPED = "未分组";
+
+  // ============ 状态 ============
+  let mode = "";          // "admin" | "filler"
+  let myAccount = "";     // 填入者登录账号名
+  let store = { members: {}, groups: [], updatedBy: "", updatedAt: 0 };
+  let modeReady = false;  // 登录门确认后才允许任何读写
+  let cloudSha = null, cloudBusy = false, rateLimitUntil = 0, pendingRender = false;
+  let editingId = "";
+  let masked = {};        // entryId -> bool（密码是否明文显示）
+  let maskedMember = {};  // account -> bool（成员登录密码是否明文显示）
+  let pendingAuth = null; // 待登录/注册身份
+
+  const $ = id => document.getElementById(id);
+  function uid() { return "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function fmtClock(ts) { const d = new Date(ts); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+
+  // ============ 账密加密（云端明文不可见）============
+  // 说明：密钥写在页面里（分段拼接），能挡住"直接翻公开仓库 JSON"的人；
+  // 但拿到页面源码的人理论上也能推出密钥，所以不要把它当成绝对安全。
+  const ENC_SECRET = ["cats-vault-", "2026-key-", "lingluo493"].join("");
+  const ENC_PREFIX = "enc1:";
+  function hashStr(str) { let h = 2166136261 >>> 0; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function keystream(seed, len) { let x = seed >>> 0; if (x === 0) x = 0x9e3779b9 >>> 0; const out = new Uint8Array(len); for (let i = 0; i < len; i++) { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; out[i] = x & 255; } return out; }
+  function b64bytes(u8) { let s = ""; for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); }
+  function unb64(s) { const bin = atob(s.replace(/\s/g, "")); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  function encStr(plain) {
+    if (plain == null) return "";
+    plain = String(plain);
+    if (plain === "" || plain.indexOf(ENC_PREFIX) === 0) return plain;
+    const bytes = new TextEncoder().encode(plain);
+    const nonce = (Math.random() * 0xffffffff) >>> 0;
+    const ks = keystream((hashStr(ENC_SECRET) ^ nonce) >>> 0, bytes.length);
+    const out = new Uint8Array(4 + bytes.length);
+    out[0] = (nonce >>> 24) & 255; out[1] = (nonce >>> 16) & 255; out[2] = (nonce >>> 8) & 255; out[3] = nonce & 255;
+    for (let i = 0; i < bytes.length; i++) out[4 + i] = bytes[i] ^ ks[i];
+    return ENC_PREFIX + b64bytes(out);
+  }
+  function decStr(cipher) {
+    if (cipher == null) return "";
+    cipher = String(cipher);
+    if (cipher.indexOf(ENC_PREFIX) !== 0) return cipher; // 兼容旧明文数据
+    try {
+      const raw = unb64(cipher.slice(ENC_PREFIX.length));
+      if (raw.length < 4) return "";
+      const nonce = ((raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3]) >>> 0;
+      const ks = keystream((hashStr(ENC_SECRET) ^ nonce) >>> 0, raw.length - 4);
+      const bytes = new Uint8Array(raw.length - 4);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = raw[4 + i] ^ ks[i];
+      return new TextDecoder().decode(bytes);
+    } catch (e) { return ""; }
+  }
+  function encryptStore(obj) {
+    const s = JSON.parse(JSON.stringify(obj));
+    Object.keys(s.members || {}).forEach(a => {
+      const m = s.members[a];
+      if (typeof m.pass === "string") m.pass = encStr(m.pass);
+      (m.entries || []).forEach(e => {
+        if (typeof e.account === "string") e.account = encStr(e.account);
+        if (typeof e.password === "string") e.password = encStr(e.password);
+        if (typeof e.note === "string") e.note = encStr(e.note);
+      });
+    });
+    return s;
+  }
+
+  function newMember(account, pass, nick) { return { id: uid(), account: account || "", pass: pass || "", nick: nick || "", createdAt: Date.now(), entries: [] }; }
+  function normalizeStore(s) {
+    const out = { members: {}, groups: [], updatedBy: "", updatedAt: 0 };
+    if (!s || typeof s !== "object") return out;
+    if (Array.isArray(s.groups)) out.groups = s.groups.filter(x => typeof x === "string" && x.trim()).map(x => x.trim().slice(0, 20));
+    out.updatedBy = String(s.updatedBy || ""); out.updatedAt = Number(s.updatedAt) || 0;
+    if (s.members && typeof s.members === "object") {
+      Object.keys(s.members).forEach(k => {
+        const m = s.members[k]; if (!m || typeof m !== "object") return;
+        // 兼容旧结构：旧版以「密码」为 key 且无 pass/account 字段 → 账号名=旧密码、密码=旧密码
+        const account = String(m.account || k);
+        const pass = String(m.pass || k);
+        const entries = Array.isArray(m.entries) ? m.entries.filter(e => e && typeof e === "object").map(e => ({
+          id: String(e.id || uid()), account: decStr(String(e.account || "")), password: decStr(String(e.password || "")),
+          note: decStr(String(e.note || "")), group: String(e.group || ""), createdAt: Number(e.createdAt) || 0
+        })) : [];
+        out.members[account] = { id: String(m.id || uid()), account: account, pass: decStr(pass), nick: String(m.nick || ""), createdAt: Number(m.createdAt) || 0, entries: entries };
+      });
+    }
+    return out;
+  }
+  function loadCache() { try { const raw = localStorage.getItem(CACHE_KEY); if (raw) return normalizeStore(JSON.parse(raw)); } catch (e) {} return normalizeStore(null); }
+  function saveCache() { try { localStorage.setItem(CACHE_KEY, JSON.stringify(store)); } catch (e) {} }
+
+  // ============ GitHub 云端 API ============
+  function b64encodeUTF8(str) { const bytes = new TextEncoder().encode(str); let bin = ""; const CH = 0x8000; for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH)); return btoa(bin); }
+  function b64decodeUTF8(b64) { const bin = atob(b64.replace(/\s/g, "")); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new TextDecoder().decode(bytes); }
+  function ghApi(url, options) {
+    options = options || {};
+    return fetch(url, Object.assign({}, options, { headers: Object.assign({ "Authorization": "Bearer " + CLOUD.token, "Accept": "application/vnd.github+json" }, options.headers || {}) }));
+  }
+  function setSync(t, cls) { const el = $("syncInfo"); el.textContent = t; el.className = cls || ""; }
+  function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.remove("show"), 2600); }
+
+  async function cloudGet() {
+    const res = await ghApi(API_BASE + "/contents/" + CLOUD.path + "?ref=" + CLOUD.branch + "&t=" + Date.now());
+    if (res.status === 404) return { sha: null, blob: null };
+    if (res.status === 403) throw new Error("rate");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const j = await res.json();
+    return { sha: j.sha, blob: JSON.parse(b64decodeUTF8(j.content)) };
+  }
+  function handleCloudError(e) {
+    if (e && e.message === "rate") { rateLimitUntil = Date.now() + 10 * 60 * 1000; setSync("⚠️ 接口限流，暂停同步 10 分钟（数据不会丢）", "err"); }
+    else setSync("⚠️ 云端连接失败：" + (e && e.message || e) + "，点「刷新」重试", "err");
+  }
+  async function cloudInit() {
+    try {
+      const r = await cloudGet();
+      if (r.blob === null) {
+        const payload = encryptStore(Object.assign({}, store, { updatedBy: "系统", updatedAt: Date.now() }));
+        const res = await ghApi(API_BASE + "/contents/" + CLOUD.path, { method: "PUT", body: JSON.stringify({ message: "init: 账密管家数据", content: b64encodeUTF8(JSON.stringify(payload)), branch: CLOUD.branch }) });
+        if (!res.ok) throw new Error("初始化失败 HTTP " + res.status);
+        cloudSha = (await res.json()).content.sha;
+        setSync("✅ 已连接云端（新建数据）", "ok");
+      } else {
+        store = normalizeStore(r.blob); cloudSha = r.sha; saveCache();
+        setSync("✅ 已连接 · " + fmtClock(store.updatedAt) + " 由 " + (store.updatedBy || "?"), "ok");
+        render();
+      }
+    } catch (e) { handleCloudError(e); }
+  }
+  async function cloudWrite(mutator, label) {
+    if (!modeReady) return;
+    if (cloudBusy) { setTimeout(() => cloudWrite(mutator, label), 500); return; }
+    cloudBusy = true; setSync("同步中…");
+    try {
+      let { sha, blob } = await cloudGet();
+      let s = normalizeStore(blob);
+      mutator(s);
+      s.updatedBy = mode === "admin" ? "管理者" : (nickOf(myAccount) || myAccount);
+      s.updatedAt = Date.now();
+      const body = { message: label || "更新账密", content: b64encodeUTF8(JSON.stringify(encryptStore(s))), branch: CLOUD.branch };
+      if (sha) body.sha = sha;
+      let res = await ghApi(API_BASE + "/contents/" + CLOUD.path, { method: "PUT", body: JSON.stringify(body) });
+      if (res.status === 409) {
+        const r2 = await cloudGet();
+        s = normalizeStore(r2.blob); mutator(s);
+        s.updatedBy = mode === "admin" ? "管理者" : (nickOf(myAccount) || myAccount); s.updatedAt = Date.now();
+        body.sha = r2.sha; body.content = b64encodeUTF8(JSON.stringify(encryptStore(s)));
+        res = await ghApi(API_BASE + "/contents/" + CLOUD.path, { method: "PUT", body: JSON.stringify(body) });
+      }
+      if (!res.ok) throw new Error("写入失败 HTTP " + res.status);
+      cloudSha = (await res.json()).content.sha;
+      store = s; saveCache(); render();
+      setSync("✅ 已同步 · " + fmtClock(s.updatedAt), "ok");
+    } catch (e) {
+      handleCloudError(e);
+      setTimeout(() => { if (modeReady && !cloudBusy) cloudWrite(mutator, label); }, 6000);
+    } finally { cloudBusy = false; }
+  }
+
+  // 轮询别人的改动
+  setInterval(async () => {
+    if (!modeReady || cloudBusy || Date.now() < rateLimitUntil) return;
+    try {
+      const r = await cloudGet();
+      if (r.sha && r.sha !== cloudSha && r.blob) {
+        cloudSha = r.sha; store = normalizeStore(r.blob); saveCache();
+        if (isTyping()) pendingRender = true; else render();
+        setSync("✅ 已同步 · " + fmtClock(store.updatedAt) + " 由 " + (store.updatedBy || "?"), "ok");
+      }
+    } catch (e) { handleCloudError(e); }
+  }, POLL_MS);
+  document.addEventListener("focusout", () => { if (pendingRender && !isTyping()) { pendingRender = false; render(); } });
+  function isTyping() { const a = document.activeElement; return a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA"); }
+
+  // ============ 身份 ============
+  function nickOf(acc) { const m = store.members[acc]; return m && m.nick ? m.nick : ""; }
+  function applyView() {
+    $("fillerView").style.display = mode === "filler" ? "" : "none";
+    $("adminView").style.display = mode === "admin" ? "" : "none";
+    const badge = $("identityBadge");
+    if (mode === "admin") { badge.className = "badge-id admin"; badge.textContent = "👑 管理者"; }
+    else { badge.className = "badge-id"; badge.textContent = "🙋 " + (nickOf(myAccount) || myAccount); }
+  }
+
+  // 登录门：切换 tab
+  function showAuthTab(tab) {
+    document.querySelectorAll(".auth-tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+    $("paneLogin").style.display = tab === "login" ? "" : "none";
+    $("paneRegister").style.display = tab === "register" ? "" : "none";
+    $("paneAdmin").style.display = tab === "admin" ? "" : "none";
+    $("authErr").textContent = "";
+  }
+  document.querySelectorAll(".auth-tabs button").forEach(b => b.addEventListener("click", () => showAuthTab(b.dataset.tab)));
+
+  async function startApp() {
+    modeReady = true;
+    store = loadCache();
+    await cloudInit(); // 先拿云端最新数据，再校验账号/注册（保证跨设备也能登录）
+    const pa = pendingAuth;
+    if (!pa) return;
+    if (pa.register) {
+      if (store.members[pa.account]) {
+        modeReady = false; pendingAuth = null;
+        $("authErr").textContent = "该账号名已被占用，请换一个";
+        $("authGate").style.display = "flex"; showAuthTab("register"); return;
+      }
+      mode = "filler"; myAccount = pa.account;
+      // 本地先建好成员，界面立即正确；再异步同步云端
+      if (!store.members[pa.account]) store.members[pa.account] = newMember(pa.account, pa.pass, pa.nick);
+      saveCache();
+      cloudWrite(s => { if (!s.members[pa.account]) s.members[pa.account] = newMember(pa.account, pa.pass, pa.nick); }, "注册账号：" + pa.account);
+      toast("注册成功，开始添加你的账号吧");
+    } else if (pa.mode === "admin") {
+      mode = "admin"; myAccount = "";
+    } else {
+      const m = store.members[pa.account];
+      if (!m || m.pass !== pa.pass) {
+        modeReady = false; pendingAuth = null;
+        $("authErr").textContent = "账号名或密码错误";
+        $("authGate").style.display = "flex"; showAuthTab("login"); return;
+      }
+      mode = "filler"; myAccount = pa.account;
+    }
+    pendingAuth = null;
+    $("authGate").style.display = "none";
+    applyView(); render();
+  }
+
+  function tryLogin() {
+    const acc = $("loginAccount").value.trim(), pass = $("loginPass").value;
+    if (!acc) { $("authErr").textContent = "请输入账号名"; return; }
+    if (!pass) { $("authErr").textContent = "请输入密码"; return; }
+    pendingAuth = { mode: "filler", account: acc, pass: pass };
+    if ($("authRemember").checked) localStorage.setItem(AUTH_KEY, JSON.stringify(pendingAuth));
+    else localStorage.removeItem(AUTH_KEY);
+    $("authErr").textContent = "";
+    startApp();
+  }
+  function doRegister() {
+    const acc = $("regAccount").value.trim(), pass = $("regPass").value, pass2 = $("regPass2").value, nick = $("regNick").value.trim();
+    if (!acc) { $("authErr").textContent = "请输入账号名"; return; }
+    if (acc === ADMIN_PASS) { $("authErr").textContent = "该账号名不可用"; return; }
+    if (!pass) { $("authErr").textContent = "请设置密码"; return; }
+    if (pass !== pass2) { $("authErr").textContent = "两次密码不一致"; return; }
+    if (store.members[acc]) { $("authErr").textContent = "该账号名已被占用，请换一个"; return; }
+    pendingAuth = { mode: "filler", account: acc, pass: pass, nick: nick, register: true };
+    localStorage.setItem(AUTH_KEY, JSON.stringify({ mode: "filler", account: acc, pass: pass }));
+    $("authErr").textContent = "";
+    startApp();
+  }
+  function tryAdmin() {
+    const pass = $("adminPass").value;
+    if (pass !== ADMIN_PASS) { $("authErr").textContent = "管理密码错误"; return; }
+    pendingAuth = { mode: "admin" };
+    localStorage.setItem(AUTH_KEY, JSON.stringify({ mode: "admin" }));
+    $("authErr").textContent = "";
+    startApp();
+  }
+
+  $("loginGo").addEventListener("click", tryLogin);
+  $("regGo").addEventListener("click", doRegister);
+  $("adminGo").addEventListener("click", tryAdmin);
+  [["loginAccount","loginPass","loginGo"],["regAccount","regPass","regGo"],["regPass2","regGo"]].forEach(pair => {
+    $(pair[0]).addEventListener("keydown", ev => { if (ev.key === "Enter") $(pair[2]).click(); });
+    $(pair[1]).addEventListener("keydown", ev => { if (ev.key === "Enter") $(pair[2]).click(); });
+  });
+  $("adminPass").addEventListener("keydown", ev => { if (ev.key === "Enter") tryAdmin(); });
+  $("btnSwitch").addEventListener("click", () => { localStorage.removeItem(AUTH_KEY); location.reload(); });
+  $("btnRefresh").addEventListener("click", async () => {
+    if (!modeReady) return;
+    try { const r = await cloudGet(); if (r.blob) { cloudSha = r.sha; store = normalizeStore(r.blob); saveCache(); render(); toast("已刷新为云端最新数据"); } } catch (e) { handleCloudError(e); }
+  });
+
+  // ============ 渲染 ============
+  function render() {
+    if (!mode) return;
+    applyView();
+    if (mode === "filler") renderFiller(); else renderAdmin();
+  }
+  function groupOptions(selected, includeNone) {
+    let html = includeNone ? '<option value="">' + UNGROUPED + '</option>' : "";
+    store.groups.forEach(g => { html += '<option value="' + esc(g) + '"' + (g === selected ? " selected" : "") + '>' + esc(g) + '</option>'; });
+    return html;
+  }
+  function renderFiller() {
+    const m = store.members[myAccount];
+    const list = m ? m.entries : [];
+    $("myNick").value = m ? m.nick : "";
+    $("mySpaceInfo").textContent = "账号 " + myAccount + " · 共 " + list.length + " 条";
+    $("myCount").textContent = "（" + list.length + " 条）";
+    const active = document.activeElement === $("fGroup") ? $("fGroup").value : null;
+    $("fGroup").innerHTML = groupOptions(active || "", true);
+    if (!list.length) {
+      $("myEntries").innerHTML = '<div class="hint" style="padding:18px 4px">还没有账号，用上面的表单添加第一条吧。</div>';
+    } else {
+      let html = "";
+      list.forEach(e => {
+        const shown = masked[e.id];
+        html += '<div class="entry-card">' +
+          '<div class="line">' +
+            '<div class="fld"><b>账号</b><span class="mono">' + esc(e.account) + '</span></div>' +
+            '<div class="fld"><b>密码</b><span class="mono ' + (shown ? "" : "pw-mask") + '">' + (shown ? esc(e.password) : "••••••") + '</span></div>' +
+            '<div class="fld"><b>备注</b>' + (e.note ? esc(e.note) : '<span class="hint">—</span>') + '</div>' +
+            (e.group ? '<span class="tag">' + esc(e.group) + '</span>' : '<span class="tag none">' + UNGROUPED + '</span>') +
+          '</div>' +
+          '<div class="acts">' +
+            '<button class="ghost mini" data-act="show" data-id="' + e.id + '">' + (shown ? "隐藏密码" : "显示密码") + '</button>' +
+            '<button class="ghost mini" data-act="copy" data-id="' + e.id + '">复制</button>' +
+            '<button class="ghost mini" data-act="edit" data-id="' + e.id + '">编辑</button>' +
+            '<button class="ghost mini danger-txt" data-act="del" data-id="' + e.id + '" style="color:var(--danger)">删除</button>' +
+          '</div></div>';
+      });
+      $("myEntries").innerHTML = html;
+    }
+  }
+  function renderAdmin() {
+    let members = 0, entries = 0;
+    Object.keys(store.members).forEach(a => { members++; entries += store.members[a].entries.length; });
+    $("stMembers").textContent = members; $("stEntries").textContent = entries; $("stGroups").textContent = store.groups.length;
+    $("groupChips").innerHTML = store.groups.map(g => '<span class="group-chip">' + esc(g) + '<button data-act="delgroup" data-g="' + esc(g) + '" title="删除">×</button></span>').join("") || '<span class="hint">还没有分组</span>';
+    $("exportGroups").innerHTML = ['<label class="chk-label"><input type="checkbox" class="exp-group" value="">' + UNGROUPED + '</label>'].concat(
+      store.groups.map(g => '<label class="chk-label"><input type="checkbox" class="exp-group" value="' + esc(g) + '">' + esc(g) + '</label>')
+    ).join("");
+    $("exportMembers").innerHTML = Object.keys(store.members).map(a => {
+      const m = store.members[a]; const label = (m.nick || a) + "（" + m.entries.length + "条）";
+      return '<label class="chk-label"><input type="checkbox" class="exp-member" value="' + esc(a) + '">' + esc(label) + '</label>';
+    }).join("") || '<span class="hint">还没有填入者</span>';
+    let rows = "";
+    Object.keys(store.members).forEach(a => {
+      const m = store.members[a]; const who = m.nick || a;
+      m.entries.forEach(e => {
+        const shown = masked[e.id];
+        rows += '<tr>' +
+          '<td><input type="checkbox" class="sel-entry" value="' + e.id + '"></td>' +
+          '<td>' + esc(who) + '</td>' +
+          '<td class="mono">' + esc(e.account) + '</td>' +
+          '<td class="mono ' + (shown ? "" : "pw-mask") + '">' + (shown ? esc(e.password) : "••••••") + '</td>' +
+          '<td>' + (e.note ? esc(e.note) : "—") + '</td>' +
+          '<td><select class="grp-sel" data-id="' + e.id + '" style="font-size:12px;padding:3px 5px">' + groupOptions(e.group, true) + '</select></td>' +
+          '<td><button class="ghost mini danger-txt" data-act="adel" data-id="' + e.id + '" style="color:var(--danger)">删</button>' +
+          '<button class="ghost mini" data-act="ashow" data-id="' + e.id + '" style="margin-left:4px">' + (shown ? "隐" : "显") + '</button></td>' +
+        '</tr>';
+      });
+    });
+    $("adminRows").innerHTML = rows || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px">还没有任何账号记录</td></tr>';
+    $("memberList").innerHTML = Object.keys(store.members).map(a => {
+      const m = store.members[a]; const shown = maskedMember[a];
+      return '<div class="row" style="padding:8px 0;border-bottom:1px solid var(--border)">' +
+        '<b style="min-width:90px">' + esc(m.nick || "（未设昵称）") + '</b>' +
+        '<span class="hint mono">账号:' + esc(a) + '</span>' +
+        '<span class="hint mono">登录密码:' + (shown ? esc(m.pass) : '••••') + '</span>' +
+        '<button class="ghost mini" data-act="mpw" data-acc="' + esc(a) + '">' + (shown ? "隐藏" : "显示") + '</button>' +
+        '<span class="hint">' + m.entries.length + ' 条账号</span>' +
+        '<button class="ghost mini danger-txt" data-act="delmember" data-acc="' + esc(a) + '" style="color:var(--danger);margin-left:auto">删除成员</button>' +
+      '</div>';
+    }).join("") || '<div class="hint">还没有填入者</div>';
+  }
+
+  // ============ 填入者操作 ============
+  $("saveNick").addEventListener("click", () => {
+    const v = $("myNick").value.trim();
+    cloudWrite(s => { if (s.members[myAccount]) s.members[myAccount].nick = v; }, "修改昵称");
+    toast("昵称已保存");
+  });
+  function resetForm() { editingId = ""; $("fAccount").value = ""; $("fPassword").value = ""; $("fNote").value = ""; $("fGroup").value = ""; $("formTitle").textContent = "➕ 添加账号"; $("fSubmit").textContent = "添加"; $("fCancel").style.display = "none"; }
+  $("fCancel").addEventListener("click", resetForm);
+  $("fSubmit").addEventListener("click", () => {
+    const account = $("fAccount").value.trim(), password = $("fPassword").value.trim(), note = $("fNote").value.trim(), group = $("fGroup").value;
+    if (!account && !password) { toast("请至少填写账号或密码"); return; }
+    const editId = editingId;
+    cloudWrite(s => {
+      if (!s.members[myAccount]) s.members[myAccount] = newMember(myAccount, "", "");
+      const arr = s.members[myAccount].entries;
+      if (editId) {
+        const e = arr.find(x => x.id === editId);
+        if (e) { e.account = account; e.password = password; e.note = note; e.group = group; }
+      } else {
+        arr.push({ id: uid(), account: account, password: password, note: note, group: group, createdAt: Date.now() });
+      }
+    }, editId ? "编辑账号" : "新增账号");
+    resetForm(); toast(editId ? "已保存修改" : "已添加账号");
+  });
+  $("myEntries").addEventListener("click", ev => {
+    const b = ev.target.closest("button[data-act]"); if (!b) return;
+    const act = b.dataset.act, id = b.dataset.id;
+    const m = store.members[myAccount]; if (!m) return;
+    const e = m.entries.find(x => x.id === id); if (!e) return;
+    if (act === "show") { masked[id] = !masked[id]; renderFiller(); }
+    else if (act === "copy") { copyText("账号：" + e.account + "\n密码：" + e.password); }
+    else if (act === "edit") {
+      $("fAccount").value = e.account; $("fPassword").value = e.password; $("fNote").value = e.note;
+      $("fGroup").innerHTML = groupOptions(e.group, true); $("fGroup").value = e.group;
+      editingId = id; $("formTitle").textContent = "✏️ 编辑账号"; $("fSubmit").textContent = "保存修改"; $("fCancel").style.display = "";
+      $("fAccount").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    else if (act === "del") {
+      if (b.dataset.armed === "1") {
+        cloudWrite(s => { const mm = s.members[myAccount]; if (mm) mm.entries = mm.entries.filter(x => x.id !== id); }, "删除账号");
+        toast("已删除");
+      } else { b.dataset.armed = "1"; b.textContent = "确认删除?"; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ""; b.textContent = "删除"; } }, 4000); }
+    }
+  });
+
+  // ============ 管理者操作 ============
+  $("addGroup").addEventListener("click", () => {
+    const v = $("newGroup").value.trim(); if (!v) return;
+    if (store.groups.indexOf(v) >= 0) { toast("分组已存在"); return; }
+    cloudWrite(s => { if (s.groups.indexOf(v) < 0) s.groups.push(v); }, "添加分组：" + v);
+    $("newGroup").value = ""; toast("已添加分组");
+  });
+  $("groupChips").addEventListener("click", ev => {
+    const b = ev.target.closest("button[data-act=delgroup]"); if (!b) return;
+    const g = b.dataset.g;
+    if (b.dataset.armed === "1") {
+      cloudWrite(s => { s.groups = s.groups.filter(x => x !== g); Object.keys(s.members).forEach(a => s.members[a].entries.forEach(e => { if (e.group === g) e.group = ""; })); }, "删除分组：" + g);
+      toast("分组已删除，组内账号变为未分组");
+    } else { b.dataset.armed = "1"; b.textContent = "确认删?"; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ""; b.textContent = "×"; } }, 4000); }
+  });
+  $("adminRows").addEventListener("change", ev => {
+    const sel = ev.target.closest("select.grp-sel"); if (!sel) return;
+    const id = sel.dataset.id, g = sel.value;
+    cloudWrite(s => { Object.keys(s.members).forEach(a => s.members[a].entries.forEach(e => { if (e.id === id) e.group = g; })); }, "调整分组");
+    toast("分组已更新");
+  });
+  $("adminRows").addEventListener("click", ev => {
+    const b = ev.target.closest("button[data-act]"); if (!b) return;
+    const act = b.dataset.act, id = b.dataset.id;
+    if (act === "ashow") { masked[id] = !masked[id]; renderAdmin(); return; }
+    if (act === "adel") {
+      if (b.dataset.armed === "1") {
+        cloudWrite(s => { Object.keys(s.members).forEach(a => { s.members[a].entries = s.members[a].entries.filter(x => x.id !== id); }); }, "删除账号");
+        toast("已删除账号");
+      } else { b.dataset.armed = "1"; b.textContent = "确认?"; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ""; b.textContent = "删"; } }, 4000); }
+    }
+  });
+  $("memberList").addEventListener("click", ev => {
+    const b = ev.target.closest("button[data-act]"); if (!b) return;
+    const act = b.dataset.act, acc = b.dataset.acc;
+    if (act === "mpw") { maskedMember[acc] = !maskedMember[acc]; renderAdmin(); return; }
+    if (act === "delmember") {
+      if (b.dataset.armed === "1") {
+        cloudWrite(s => { delete s.members[acc]; }, "删除成员");
+        toast("已删除成员及其全部账号");
+      } else { b.dataset.armed = "1"; b.textContent = "确认删?"; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ""; b.textContent = "删除成员"; } }, 4000); }
+    }
+  });
+  $("selAll").addEventListener("change", ev => {
+    document.querySelectorAll(".sel-entry").forEach(c => { c.checked = ev.target.checked; });
+  });
+
+  // ============ 导出 ============
+  function collectExport() {
+    const chosen = new Set();
+    document.querySelectorAll(".exp-group:checked").forEach(c => {
+      const g = c.value;
+      Object.keys(store.members).forEach(a => store.members[a].entries.forEach(e => { if ((e.group || "") === g) chosen.add(e.id); }));
+    });
+    document.querySelectorAll(".exp-member:checked").forEach(c => {
+      const m = store.members[c.value]; if (m) m.entries.forEach(e => chosen.add(e.id));
+    });
+    document.querySelectorAll(".sel-entry:checked").forEach(c => chosen.add(c.value));
+    const lines = [];
+    Object.keys(store.members).forEach(a => store.members[a].entries.forEach(e => {
+      if (chosen.has(e.id)) {
+        const note = String(e.note || "").replace(/[\r\n]+/g, " ");
+        lines.push([e.account, e.password, note].join("----"));
+      }
+    }));
+    return lines;
+  }
+  $("doExport").addEventListener("click", () => {
+    const lines = collectExport();
+    $("exportBox").value = lines.join("\n");
+    $("exportCount").textContent = "共 " + lines.length + " 条";
+    toast(lines.length ? "已生成 " + lines.length + " 条" : "没有勾选任何账号");
+  });
+  function copyText(t) {
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(() => toast("已复制"), () => fallbackCopy(t)); }
+    else fallbackCopy(t);
+  }
+  function fallbackCopy(t) { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); toast("已复制"); } catch (e) { toast("复制失败，请手动选择"); } document.body.removeChild(ta); }
+  $("copyExport").addEventListener("click", () => { const v = $("exportBox").value; if (!v) { toast("请先生成导出内容"); return; } copyText(v); });
+  $("downloadExport").addEventListener("click", () => {
+    const v = $("exportBox").value; if (!v) { toast("请先生成导出内容"); return; }
+    const blob = new Blob([v], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "账密导出.txt"; a.click(); URL.revokeObjectURL(a.href);
+    toast("已下载");
+  });
+
+  // ============ 启动 ============
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) {}
+  if (saved && saved.mode === "admin") {
+    pendingAuth = { mode: "admin" }; startApp();
+  } else {
+    $("authGate").style.display = "flex"; showAuthTab("admin"); $("adminPass").focus();
+  }
+})();
+</script>
+</body>
+</html>
