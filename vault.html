@@ -148,7 +148,11 @@
         <button class="ghost" id="clearImportBox">清空输入框</button>
         <span class="hint" id="importInfo"></span>
       </div>
-      <div class="hint" style="margin-top:8px">每行用 <b>----</b> 分隔三段；备注可省略（写成「账号----密码」也行），留空的段会跳过。上方可选分组，导入的账号会归入该分组。</div>
+      <div class="row" style="margin-top:8px">
+        <button class="ghost" id="dedupBtn">🧹 清理重复账号</button>
+        <span class="hint" id="dedupInfo">按账号名去重，保留每个账号信息最全的一条</span>
+      </div>
+      <div class="hint" style="margin-top:8px">导入会自动去重：同一账号只保留一条，新导入的密码/备注会覆盖旧数据。每行用 <b>----</b> 分隔三段；备注可省略（写成「账号----密码」也行），留空的段会跳过。上方可选分组，导入的账号会归入该分组。</div>
     </div>
 
     <div class="panel">
@@ -640,10 +644,11 @@
     resetForm(); toast(editId ? "已保存修改" : "已添加账号");
   });
 
-  // ============ 批量导入（账号----密码----备注）============
+  // ============ 批量导入（账号----密码----备注，自动去重）============
   function parseImport(text) {
     const lines = String(text || "").split(/\r?\n/);
-    const parsed = [], skipped = [];
+    const parsed = [], skipped = [], idxByAccount = new Map();
+    let dupInBatch = 0;
     lines.forEach((raw, i) => {
       const line = raw.trim();
       if (!line) return;
@@ -654,25 +659,94 @@
       const note = parts.length > 2 ? parts.slice(2).join("----").trim() : "";
       if (!account && !password && !note) { skipped.push(i + 1); return; }
       if (!account) { skipped.push(i + 1); return; } // 账号为空的行跳过
-      parsed.push({ id: uid(), account: account, password: password, note: note, group: $("importGroup").value, createdAt: Date.now() + i });
+      const rec = { id: uid(), account: account, password: password, note: note, group: $("importGroup").value, createdAt: Date.now() + i };
+      if (idxByAccount.has(account)) {
+        // 批内同一账号重复：新数据覆盖旧数据（保留后出现的一条）
+        parsed[idxByAccount.get(account)] = rec;
+        dupInBatch++;
+      } else {
+        idxByAccount.set(account, parsed.length);
+        parsed.push(rec);
+      }
     });
-    return { parsed: parsed, skipped: skipped };
+    return { parsed: parsed, skipped: skipped, dupInBatch: dupInBatch };
   }
   $("doImport").addEventListener("click", () => {
     const text = $("importBox").value;
     const r = parseImport(text);
     if (!r.parsed.length) { toast("没有可导入的行，请按「账号----密码----备注」格式填写"); return; }
-    const n = r.parsed.length;
+    // 用本地缓存预判：多少条覆盖已有账号、多少条新增（仅用于提示）
+    const local = (store.members[myAccount] && store.members[myAccount].entries) || [];
+    const localAcc = new Set(local.map(e => e.account));
+    let updated = 0, added = 0;
+    r.parsed.forEach(e => { if (localAcc.has(e.account)) updated++; else added++; });
+
     cloudWrite(s => {
       if (!s.members[myAccount]) s.members[myAccount] = newMember(myAccount, "", "");
       const arr = s.members[myAccount].entries;
-      r.parsed.forEach(e => arr.push(e));
-    }, "批量导入 " + n + " 条账号");
+      const byAccount = new Map();
+      arr.forEach((e, i) => byAccount.set(e.account, i));
+      r.parsed.forEach(e => {
+        if (byAccount.has(e.account)) {
+          // 账号已存在：用新数据覆盖密码/备注/分组，保留原 id 与创建时间
+          const i = byAccount.get(e.account);
+          arr[i] = Object.assign({}, arr[i], { password: e.password, note: e.note, group: e.group });
+        } else {
+          byAccount.set(e.account, arr.length);
+          arr.push(e);
+        }
+      });
+    }, "批量导入（自动去重）");
+
     $("importBox").value = "";
-    $("importInfo").textContent = "已导入 " + n + " 条" + (r.skipped.length ? "，跳过 " + r.skipped.length + " 行" : "");
-    toast("已导入 " + n + " 条账号" + (r.skipped.length ? "（跳过 " + r.skipped.length + " 行）" : ""));
+    const extra = [];
+    if (r.dupInBatch) extra.push("批内去重 " + r.dupInBatch + " 条");
+    if (updated) extra.push("覆盖 " + updated + " 条");
+    if (added) extra.push("新增 " + added + " 条");
+    if (r.skipped.length) extra.push("跳过 " + r.skipped.length + " 行");
+    const msg = "已导入 " + r.parsed.length + " 条账号" + (extra.length ? "（" + extra.join("，") + "）" : "");
+    $("importInfo").textContent = msg;
+    toast(msg);
   });
   $("clearImportBox").addEventListener("click", () => { $("importBox").value = ""; $("importInfo").textContent = ""; });
+
+  // ============ 清理重复账号（保留信息最全的一条）============
+  let dedupArmed = false, dedupTm = null;
+  function entryScore(e) { return (e.password ? 2 : 0) + (e.note ? 2 : 0) + (e.group ? 1 : 0) + (Number(e.createdAt) ? 1 : 0); }
+  function resetDedupBtn() { dedupArmed = false; clearTimeout(dedupTm); $("dedupBtn").textContent = "🧹 清理重复账号"; $("dedupInfo").textContent = "按账号名去重，保留每个账号信息最全的一条"; }
+  $("dedupBtn").addEventListener("click", () => {
+    const m = store.members[myAccount];
+    if (!m || !m.entries || m.entries.length < 2) { toast("没有可清理的重复账号"); return; }
+    const groups = new Map();
+    m.entries.forEach(e => { const a = e.account || ""; if (!groups.has(a)) groups.set(a, []); groups.get(a).push(e); });
+    let dupCount = 0;
+    groups.forEach(list => { if (list.length > 1) dupCount += list.length - 1; });
+    if (!dupCount) { toast("没有发现重复账号"); return; }
+    if (!dedupArmed) {
+      dedupArmed = true;
+      $("dedupBtn").textContent = "⚠️ 确认清理 " + dupCount + " 条？再点一次";
+      $("dedupInfo").textContent = "将保留每个账号信息最全的一条，再点一次确认";
+      clearTimeout(dedupTm);
+      dedupTm = setTimeout(resetDedupBtn, 5000);
+      return;
+    }
+    resetDedupBtn();
+    $("dedupInfo").textContent = "清理中…";
+    cloudWrite(s => {
+      if (!s.members[myAccount]) return;
+      const arr = s.members[myAccount].entries;
+      const best = new Map();
+      arr.forEach(e => {
+        const a = e.account || "";
+        if (!best.has(a)) { best.set(a, e); return; }
+        const cur = best.get(a), es = entryScore(e), cs = entryScore(cur);
+        if (es > cs || (es === cs && Number(e.createdAt) >= Number(cur.createdAt))) best.set(a, e);
+      });
+      s.members[myAccount].entries = Array.from(best.values());
+    }, "清理重复账号 " + dupCount + " 条");
+    $("dedupInfo").textContent = "已清理 " + dupCount + " 条重复账号";
+    toast("已清理 " + dupCount + " 条重复账号");
+  });
   $("myEntries").addEventListener("click", ev => {
     const b = ev.target.closest("button[data-act]"); if (!b) return;
     const act = b.dataset.act, id = b.dataset.id;
