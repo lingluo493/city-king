@@ -140,19 +140,32 @@
     </div>
 
     <div class="panel">
-      <div class="panel-title">📥 批量导入 <span class="hint">每行一条：账号----密码----备注（和管理者导出格式一致）</span></div>
-      <textarea id="importBox" placeholder="账号----密码----备注&#10;game_acc1----pw123----主号&#10;game_acc2----pw456----小号"></textarea>
+      <div class="panel-title">📥 批量导入 <span class="hint">每行一组账密，先解析预览、可改后再导入</span></div>
+      <textarea id="importBox" placeholder="每行一组：账号 密码 名称&#10;game_acc1 pw123 主号&#10;game_acc2，pw456，小号&#10;game_acc3-pw789（名称可留空）&#10;也兼容旧格式：账号----密码----备注"></textarea>
       <div class="row" style="margin-top:8px">
         <select id="importGroup"></select>
-        <button class="ok" id="doImport">导入到我的账号</button>
-        <button class="ghost" id="clearImportBox">清空输入框</button>
+        <button class="ok" id="doParse">🔍 解析预览</button>
+        <button class="ghost" id="clearImportBox">清空</button>
         <span class="hint" id="importInfo"></span>
       </div>
-      <div class="row" style="margin-top:8px">
+      <div id="importPreview" style="display:none;margin-top:12px">
+        <div class="panel-title" style="font-size:13px">解析结果 <span class="hint" id="previewInfo">可直接修改每一格，确认后才写入云端</span></div>
+        <div class="table-wrap">
+          <table style="min-width:520px">
+            <thead><tr><th style="width:34px">#</th><th style="width:34%">账号</th><th style="width:33%">密码</th><th>名称 / 备注</th><th style="width:56px">操作</th></tr></thead>
+            <tbody id="previewRows"></tbody>
+          </table>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="ghost mini" id="addPreviewRow">+ 加一行</button>
+          <button class="ok" id="confirmImport">✅ 确认导入</button>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px">
         <button class="ghost" id="dedupBtn">🧹 清理重复账号</button>
         <span class="hint" id="dedupInfo">按账号名去重，保留每个账号信息最全的一条</span>
       </div>
-      <div class="hint" style="margin-top:8px">导入会自动去重：同一账号只保留一条，新导入的密码/备注会覆盖旧数据。每行用 <b>----</b> 分隔三段；备注可省略（写成「账号----密码」也行），留空的段会跳过。上方可选分组，导入的账号会归入该分组。</div>
+      <div class="hint" style="margin-top:8px">识别规则：每行一组，按<b>空格、标点、短线</b>等分隔，依次取 <b>账号 / 密码 / 名称</b>（名称可留空；多出的段会拼进名称）。含 <b>----</b> 的行按旧格式精确解析。解析后可逐格修改、加行或删行，确认才导入；同一账号会覆盖旧数据并自动去重。</div>
     </div>
 
     <div class="panel">
@@ -644,71 +657,121 @@
     resetForm(); toast(editId ? "已保存修改" : "已添加账号");
   });
 
-  // ============ 批量导入（账号----密码----备注，自动去重）============
-  function parseImport(text) {
-    const lines = String(text || "").split(/\r?\n/);
-    const parsed = [], skipped = [], idxByAccount = new Map();
-    let dupInBatch = 0;
-    lines.forEach((raw, i) => {
-      const line = raw.trim();
-      if (!line) return;
-      // 按 ---- 精确切分；备注中若含 ---- 会被原样拼回
-      const parts = line.split("----");
-      const account = (parts[0] || "").trim();
-      const password = parts.length > 1 ? parts.slice(1, 2)[0].trim() : "";
-      const note = parts.length > 2 ? parts.slice(2).join("----").trim() : "";
-      if (!account && !password && !note) { skipped.push(i + 1); return; }
-      if (!account) { skipped.push(i + 1); return; } // 账号为空的行跳过
-      const rec = { id: uid(), account: account, password: password, note: note, group: $("importGroup").value, createdAt: Date.now() + i };
-      if (idxByAccount.has(account)) {
-        // 批内同一账号重复：新数据覆盖旧数据（保留后出现的一条）
-        parsed[idxByAccount.get(account)] = rec;
-        dupInBatch++;
-      } else {
-        idxByAccount.set(account, parsed.length);
-        parsed.push(rec);
-      }
-    });
-    return { parsed: parsed, skipped: skipped, dupInBatch: dupInBatch };
+  // ============ 批量导入：智能解析 → 预览可改 → 确认导入 ============
+  // 识别规则：中文/字母/数字算内容，其余（空格、标点、短线等）都算分隔符
+  function splitFields(line) {
+    if (line.indexOf("----") >= 0) {
+      // 兼容旧格式与管理端导出：---- 精确切分，备注中 ---- 拼回
+      const p = line.split("----");
+      return { account: (p[0] || "").trim(), password: p.length > 1 ? p[1].trim() : "", note: p.length > 2 ? p.slice(2).join("----").trim() : "" };
+    }
+    // 智能识别：各种标点/空格/短线等作为分隔；中文、字母、数字保留
+    const parts = line.split(/[^\u4e00-\u9fa5a-zA-Z0-9]+/).filter(Boolean);
+    if (!parts.length) return { account: "", password: "", note: "" };
+    // 名称可能为空：仅 1 段→账号；2 段→账号密码；≥3 段→账号 密码 名称(其余拼回)
+    return {
+      account: parts[0] || "",
+      password: parts.length > 1 ? parts[1] : "",
+      note: parts.length > 2 ? parts.slice(2).join(" ") : ""
+    };
   }
-  $("doImport").addEventListener("click", () => {
-    const text = $("importBox").value;
-    const r = parseImport(text);
-    if (!r.parsed.length) { toast("没有可导入的行，请按「账号----密码----备注」格式填写"); return; }
-    // 用本地缓存预判：多少条覆盖已有账号、多少条新增（仅用于提示）
+  let previewRows = []; // 预览表格的可编辑数据
+
+  function renderPreview() {
+    const tb = $("previewRows");
+    if (!previewRows.length) {
+      tb.innerHTML = '<tr><td colspan="5" class="hint" style="text-align:center;padding:14px">没有可解析的行</td></tr>';
+    } else {
+      tb.innerHTML = previewRows.map((r, i) =>
+        '<tr data-i="' + i + '">' +
+          '<td class="hint">' + (i + 1) + '</td>' +
+          '<td><input class="pv-acc" style="width:100%;min-width:90px" value="' + esc(r.account) + '" placeholder="账号"></td>' +
+          '<td><input class="pv-pw" style="width:100%;min-width:90px" value="' + esc(r.password) + '" placeholder="密码"></td>' +
+          '<td><input class="pv-note" style="width:100%;min-width:90px" value="' + esc(r.note) + '" placeholder="名称(可空)"></td>' +
+          '<td><button class="danger mini" data-act="rm" data-i="' + i + '" title="删除此行">删</button></td>' +
+        '</tr>'
+      ).join("");
+    }
+    $("previewInfo").textContent = "共 " + previewRows.length + " 行，可直接修改每一格，确认后才写入云端";
+  }
+
+  $("doParse").addEventListener("click", () => {
+    const lines = String($("importBox").value || "").split(/\r?\n/);
+    previewRows = [];
+    let skipped = 0;
+    lines.forEach(raw => {
+      const line = String(raw).trim();
+      if (!line) return;
+      const f = splitFields(line);
+      if (!f.account && !f.password && !f.note) { skipped++; return; }
+      if (!f.account) { skipped++; return; } // 账号为空的行跳过
+      previewRows.push({ account: f.account, password: f.password, note: f.note });
+    });
+    $("importPreview").style.display = "";
+    renderPreview();
+    $("importInfo").textContent = "已解析 " + previewRows.length + " 行" + (skipped ? "，跳过 " + skipped + " 行" : "");
+    toast("解析完成，请核对后确认导入");
+  });
+
+  // 预览表格：输入实时写回状态；删除行
+  $("previewRows").addEventListener("input", ev => {
+    const tr = ev.target.closest("tr[data-i]"); if (!tr) return;
+    const i = Number(tr.dataset.i), r = previewRows[i]; if (!r) return;
+    if (ev.target.classList.contains("pv-acc")) r.account = ev.target.value;
+    else if (ev.target.classList.contains("pv-pw")) r.password = ev.target.value;
+    else if (ev.target.classList.contains("pv-note")) r.note = ev.target.value;
+  });
+  $("previewRows").addEventListener("click", ev => {
+    const b = ev.target.closest("button[data-act='rm']"); if (!b) return;
+    previewRows.splice(Number(b.dataset.i), 1);
+    renderPreview();
+  });
+  $("addPreviewRow").addEventListener("click", () => { previewRows.push({ account: "", password: "", note: "" }); renderPreview(); });
+
+  $("confirmImport").addEventListener("click", () => {
+    // 清洗 + 批内按账号去重（后出现覆盖先出现）
+    const clean = [], idxByAccount = new Map();
+    let dupInBatch = 0, blank = 0;
+    previewRows.forEach(r => {
+      const account = String(r.account || "").trim();
+      if (!account) { blank++; return; }
+      const rec = { id: uid(), account: account, password: String(r.password || "").trim(), note: String(r.note || "").trim(), group: $("importGroup").value, createdAt: Date.now() };
+      if (idxByAccount.has(account)) { clean[idxByAccount.get(account)] = rec; dupInBatch++; }
+      else { idxByAccount.set(account, clean.length); clean.push(rec); }
+    });
+    if (!clean.length) { toast("没有可导入的账号，请检查账号列"); return; }
+    // 预判覆盖/新增（仅提示）
     const local = (store.members[myAccount] && store.members[myAccount].entries) || [];
     const localAcc = new Set(local.map(e => e.account));
     let updated = 0, added = 0;
-    r.parsed.forEach(e => { if (localAcc.has(e.account)) updated++; else added++; });
+    clean.forEach(e => { if (localAcc.has(e.account)) updated++; else added++; });
 
     cloudWrite(s => {
       if (!s.members[myAccount]) s.members[myAccount] = newMember(myAccount, "", "");
       const arr = s.members[myAccount].entries;
       const byAccount = new Map();
       arr.forEach((e, i) => byAccount.set(e.account, i));
-      r.parsed.forEach(e => {
+      clean.forEach(e => {
         if (byAccount.has(e.account)) {
-          // 账号已存在：用新数据覆盖密码/备注/分组，保留原 id 与创建时间
           const i = byAccount.get(e.account);
           arr[i] = Object.assign({}, arr[i], { password: e.password, note: e.note, group: e.group });
-        } else {
-          byAccount.set(e.account, arr.length);
-          arr.push(e);
-        }
+        } else { byAccount.set(e.account, arr.length); arr.push(e); }
       });
-    }, "批量导入（自动去重）");
+    }, "批量导入（智能解析去重）");
 
     $("importBox").value = "";
+    $("importPreview").style.display = "none";
+    previewRows = [];
     const extra = [];
-    if (r.dupInBatch) extra.push("批内去重 " + r.dupInBatch + " 条");
+    if (dupInBatch) extra.push("批内去重 " + dupInBatch + " 条");
     if (updated) extra.push("覆盖 " + updated + " 条");
     if (added) extra.push("新增 " + added + " 条");
-    if (r.skipped.length) extra.push("跳过 " + r.skipped.length + " 行");
-    const msg = "已导入 " + r.parsed.length + " 条账号" + (extra.length ? "（" + extra.join("，") + "）" : "");
+    if (blank) extra.push("跳过空账号 " + blank + " 行");
+    const msg = "已导入 " + clean.length + " 条账号" + (extra.length ? "（" + extra.join("，") + "）" : "");
     $("importInfo").textContent = msg;
     toast(msg);
   });
-  $("clearImportBox").addEventListener("click", () => { $("importBox").value = ""; $("importInfo").textContent = ""; });
+  $("clearImportBox").addEventListener("click", () => { $("importBox").value = ""; $("importInfo").textContent = ""; $("importPreview").style.display = "none"; previewRows = []; });
 
   // ============ 清理重复账号（保留信息最全的一条）============
   let dedupArmed = false, dedupTm = null;
