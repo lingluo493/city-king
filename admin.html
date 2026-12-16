@@ -173,7 +173,7 @@
           <div id="exportMembers"></div>
         </div>
       </div>
-      <div class="hint" style="margin:10px 0 6px">③ 也可在下方总表逐条勾选。三种方式取并集，自动去重。</div>
+      <div class="hint" style="margin:10px 0 6px">③ 也可在下方总表逐条勾选。三种方式取并集，并<b>按账号名自动去重</b>（重复账号只导出信息最全的一条）。</div>
       <div class="row">
         <button id="doExport" class="ok">生成导出内容</button>
         <button id="copyExport" class="ghost">复制</button>
@@ -204,7 +204,7 @@
 
   <div class="legend" style="margin-top:18px;color:var(--muted);font-size:12px;line-height:1.8">
     · 此页面为<b>管理者专用后台</b>：建分组、改成员账号分组、删除账号/成员、查看成员登录密码。<br>
-    · <b>导出</b>：按分组 / 成员 / 逐条勾选（取并集、自动去重），每行「账号----密码----备注」，可直接导入脚本。<br>
+    · <b>导出</b>：按分组 / 成员 / 逐条勾选（取并集、按账号名去重，重复账号保留信息最全的一条），每行「账号----密码----备注」，可直接导入脚本。<br>
     · 数据与填入端实时同步（约 8 秒）。手机上如显示旧界面，下拉刷新一次。
   </div>
 </div>
@@ -716,13 +716,21 @@
       const m = store.members[c.value]; if (m) m.entries.forEach(e => chosen.add(e.id));
     });
     document.querySelectorAll(".sel-entry:checked").forEach(c => chosen.add(c.value));
-    const lines = [];
+    // 按账号名去重：同一账号只导出一条，保留信息最全的一条
+    const byAccount = new Map();
+    const score = x => (x.password ? 2 : 0) + (x.note ? 2 : 0) + (x.group ? 1 : 0) + (Number(x.createdAt) ? 1 : 0);
     Object.keys(store.members).forEach(a => store.members[a].entries.forEach(e => {
-      if (chosen.has(e.id)) {
-        const note = String(e.note || "").replace(/[\r\n]+/g, " ");
-        lines.push([e.account, e.password, note].join("----"));
-      }
+      if (!chosen.has(e.id)) return;
+      const key = String(e.account || "");
+      if (!byAccount.has(key)) { byAccount.set(key, e); return; }
+      const cur = byAccount.get(key), es = score(e), cs = score(cur);
+      if (es > cs || (es === cs && Number(e.createdAt) >= Number(cur.createdAt))) byAccount.set(key, e);
     }));
+    const lines = [];
+    byAccount.forEach(e => {
+      const note = String(e.note || "").replace(/[\r\n]+/g, " ");
+      lines.push([e.account, e.password, note].join("----"));
+    });
     return lines;
   }
   $("doExport").addEventListener("click", () => {
