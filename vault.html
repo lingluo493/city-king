@@ -67,6 +67,7 @@
   .chk-label input { width: auto; }
 
   textarea#exportBox { width: 100%; min-height: 170px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; resize: vertical; margin-top: 10px; }
+  textarea#importBox { width: 100%; min-height: 130px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; resize: vertical; margin-top: 6px; }
 
   .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: #2b2f3a; color: #fff; padding: 11px 20px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; z-index: 999; max-width: 90%; text-align: center; }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -136,6 +137,18 @@
         <button class="ghost" id="fCancel" style="display:none">取消编辑</button>
       </div>
       <div class="hint" style="margin-top:8px">账号、密码、备注会同步给管理者；分组从管理者设置的分组里选。</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">📥 批量导入 <span class="hint">每行一条：账号----密码----备注（和管理者导出格式一致）</span></div>
+      <textarea id="importBox" placeholder="账号----密码----备注&#10;game_acc1----pw123----主号&#10;game_acc2----pw456----小号"></textarea>
+      <div class="row" style="margin-top:8px">
+        <select id="importGroup"></select>
+        <button class="ok" id="doImport">导入到我的账号</button>
+        <button class="ghost" id="clearImportBox">清空输入框</button>
+        <span class="hint" id="importInfo"></span>
+      </div>
+      <div class="hint" style="margin-top:8px">每行用 <b>----</b> 分隔三段；备注可省略（写成「账号----密码」也行），留空的段会跳过。上方可选分组，导入的账号会归入该分组。</div>
     </div>
 
     <div class="panel">
@@ -534,6 +547,8 @@
     $("myCount").textContent = "（" + list.length + " 条）";
     const active = document.activeElement === $("fGroup") ? $("fGroup").value : null;
     $("fGroup").innerHTML = groupOptions(active || "", true);
+    const impActive = document.activeElement === $("importGroup") ? $("importGroup").value : null;
+    $("importGroup").innerHTML = groupOptions(impActive || "", true);
     if (!list.length) {
       $("myEntries").innerHTML = '<div class="hint" style="padding:18px 4px">还没有账号，用上面的表单添加第一条吧。</div>';
     } else {
@@ -624,6 +639,40 @@
     }, editId ? "编辑账号" : "新增账号");
     resetForm(); toast(editId ? "已保存修改" : "已添加账号");
   });
+
+  // ============ 批量导入（账号----密码----备注）============
+  function parseImport(text) {
+    const lines = String(text || "").split(/\r?\n/);
+    const parsed = [], skipped = [];
+    lines.forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line) return;
+      // 按 ---- 精确切分；备注中若含 ---- 会被原样拼回
+      const parts = line.split("----");
+      const account = (parts[0] || "").trim();
+      const password = parts.length > 1 ? parts.slice(1, 2)[0].trim() : "";
+      const note = parts.length > 2 ? parts.slice(2).join("----").trim() : "";
+      if (!account && !password && !note) { skipped.push(i + 1); return; }
+      if (!account) { skipped.push(i + 1); return; } // 账号为空的行跳过
+      parsed.push({ id: uid(), account: account, password: password, note: note, group: $("importGroup").value, createdAt: Date.now() + i });
+    });
+    return { parsed: parsed, skipped: skipped };
+  }
+  $("doImport").addEventListener("click", () => {
+    const text = $("importBox").value;
+    const r = parseImport(text);
+    if (!r.parsed.length) { toast("没有可导入的行，请按「账号----密码----备注」格式填写"); return; }
+    const n = r.parsed.length;
+    cloudWrite(s => {
+      if (!s.members[myAccount]) s.members[myAccount] = newMember(myAccount, "", "");
+      const arr = s.members[myAccount].entries;
+      r.parsed.forEach(e => arr.push(e));
+    }, "批量导入 " + n + " 条账号");
+    $("importBox").value = "";
+    $("importInfo").textContent = "已导入 " + n + " 条" + (r.skipped.length ? "，跳过 " + r.skipped.length + " 行" : "");
+    toast("已导入 " + n + " 条账号" + (r.skipped.length ? "（跳过 " + r.skipped.length + " 行）" : ""));
+  });
+  $("clearImportBox").addEventListener("click", () => { $("importBox").value = ""; $("importInfo").textContent = ""; });
   $("myEntries").addEventListener("click", ev => {
     const b = ev.target.closest("button[data-act]"); if (!b) return;
     const act = b.dataset.act, id = b.dataset.id;
