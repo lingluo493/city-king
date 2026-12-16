@@ -169,7 +169,9 @@
     </div>
 
     <div class="panel">
-      <div class="panel-title">📋 我的账号 <span class="hint" id="myCount"></span></div>
+      <div class="panel-title">📋 我的账号 <span class="hint" id="myCount"></span>
+        <button class="ghost mini" id="clearMyAllBtn" style="margin-left:auto;color:var(--danger)">🗑️ 清空全部</button>
+      </div>
       <div id="myEntries"></div>
     </div>
   </div>
@@ -831,6 +833,32 @@
     $("dedupInfo").textContent = "已清理 " + dupCount + " 条重复账号";
     toast("已清理 " + dupCount + " 条重复账号");
   });
+
+  // ============ 填入者：一键清空我的全部账号（两段式确认，只清自己的，保留成员与昵称）============
+  let clearMineArmed = false, clearMineTm = null;
+  function resetClearMineBtn() {
+    clearMineArmed = false; clearTimeout(clearMineTm);
+    $("clearMyAllBtn").textContent = "🗑️ 清空全部";
+  }
+  $("clearMyAllBtn").addEventListener("click", () => {
+    const m = store.members[myAccount];
+    const n = m && m.entries ? m.entries.length : 0;
+    if (!n) { toast("你的账号列表已经是空的"); return; }
+    if (!clearMineArmed) {
+      clearMineArmed = true;
+      $("clearMyAllBtn").textContent = "⚠️ 确认清空 " + n + " 条？再点一次";
+      clearTimeout(clearMineTm);
+      clearMineTm = setTimeout(resetClearMineBtn, 5000);
+      return;
+    }
+    resetClearMineBtn();
+    cloudWrite(s => {
+      if (!s.members[myAccount]) return;
+      s.members[myAccount].entries = [];
+    }, "清空我的全部账号（" + n + " 条）");
+    toast("已清空 " + n + " 条账号");
+  });
+
   $("myEntries").addEventListener("click", ev => {
     const b = ev.target.closest("button[data-act]"); if (!b) return;
     const act = b.dataset.act, id = b.dataset.id;
