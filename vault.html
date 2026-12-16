@@ -659,26 +659,41 @@
 
   // ============ 批量导入：智能解析 → 预览可改 → 确认导入 ============
   function splitFields(line) {
-    if (line.indexOf("----") >= 0) {
-      // 兼容旧格式与管理端导出：---- 精确切分，备注中 ---- 拼回
-      const p = line.split("----");
-      return { account: (p[0] || "").trim(), password: p.length > 1 ? p[1].trim() : "", note: p.length > 2 ? p.slice(2).join("----").trim() : "" };
+    line = String(line || "").trim();
+    if (!line) return { account: "", password: "", note: "" };
+
+    // 1) 先剥掉行尾的横线尾巴（如末尾 --------，管理端导出的空备注占位），
+    //    否则它会被误当成「账号----密码」的字段分隔符，导致账号密码粘成一坨。
+    const body = line.replace(/[\-—–－]+$/, "").trim();
+    if (!body) return { account: "", password: "", note: "" };
+
+    // 2) 以「4 个及以上连续横线」切出主字段，兼容管理端导出 账号----密码----备注；
+    //    备注里若本身带 ----，会在后面用 ---- 拼回。
+    const segs = body.split(/[\-—–－]{4,}/).map(s => s.trim()).filter(s => s !== "");
+
+    // 3) 第一段里账号/密码常用逗号、中文逗号、多个空格等粘在一起，再拆一次。
+    let hp = (segs[0] || "").split(/[\s,，、;；|｜:：]+/).map(s => s.trim()).filter(Boolean);
+    // 兜底：若第一段仍只有 1 段且无 ---- 分隔，尝试用「所有标点」再拆（兼容下划线做分隔）
+    if (hp.length < 2 && segs.length === 1) {
+      const alt = (segs[0] || "").split(/[^\u4e00-\u9fa5a-zA-Z0-9]+/).map(s => s.trim()).filter(Boolean);
+      if (alt.length > hp.length) hp = alt;
     }
-    // 第一优先：空格/逗号/顿号/分号/竖线/冒号/短横线等常见分隔。
-    // 账号密码里常见的 下划线_、点.、@、斜杠/ 先保留为内容，不被拆开。
-    let parts = line.split(/[\s,，、;；|｜:：\-—–－~～]+/).map(s => s.trim()).filter(Boolean);
-    // 兜底：若上面没能拆开（整行仅 1 段，说明用的是别的符号做分隔），
-    // 再用「所有非中文/字母/数字都算分隔」拆一次，确保能分开
-    if (parts.length < 2) {
-      const alt = line.split(/[^\u4e00-\u9fa5a-zA-Z0-9]+/).map(s => s.trim()).filter(Boolean);
-      if (alt.length > parts.length) parts = alt;
+
+    if (hp.length >= 2) {
+      // 账号 + 密码都躺在 segs[0] 里（用户实际格式：账号,密码--------）
+      const inlineNote = hp.length > 2 ? hp.slice(2).join(" ") : "";
+      const segNote = segs.length > 1 ? segs.slice(1).join("----") : "";
+      return {
+        account: hp[0],
+        password: hp[1],
+        note: [segNote, inlineNote].filter(Boolean).join(" ")
+      };
     }
-    if (!parts.length) return { account: "", password: "", note: "" };
-    // 名称可能为空：仅 1 段→账号；2 段→账号密码；≥3 段→账号 密码 名称(其余拼回)
+    // 标准 账号----密码----备注（账号后就是 ---- 分隔）
     return {
-      account: parts[0] || "",
-      password: parts.length > 1 ? parts[1] : "",
-      note: parts.length > 2 ? parts.slice(2).join(" ") : ""
+      account: hp[0] || "",
+      password: segs.length > 1 ? segs[1] : "",
+      note: segs.length > 2 ? segs.slice(2).join("----") : ""
     };
   }
   let previewRows = []; // 预览表格的可编辑数据
